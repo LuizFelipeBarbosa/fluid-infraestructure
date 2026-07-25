@@ -22,7 +22,8 @@
 @group(0) @binding(1) var<storage, read>       qIn:   array<f32>;
 @group(0) @binding(2) var<storage, read_write> qOut:  array<f32>;
 @group(0) @binding(3) var<storage, read>       dz:    array<f32>;
-@group(0) @binding(4) var<uniform>             p:     SimParams;
+@group(0) @binding(4) var<storage, read>       clock: Clock;
+@group(0) @binding(5) var<uniform>             p:     SimParams;
 
 // `qIn` and `qOut` are distinct allocations, always. The theta stencil reads the two neighbouring
 // faces while writing its own, and neighbouring faces belong to other invocations with no ordering
@@ -40,8 +41,9 @@ fn momentumUpdate(hA: f32, hB: f32, dzFace: f32, qSelf: f32, qPrev: f32, qNext: 
   let qBar = p.theta * qSelf + (1.0 - p.theta) * 0.5 * (qPrev + qNext);
 
   let n = manningAt(hf, p);
-  let numerator = qBar - G * hf * p.dt * surfaceDelta(hA, hB, dzFace) / p.dx;
-  let denominator = 1.0 + G * p.dt * n * n * abs(qSelf) / pow(hf, 7.0 / 3.0);
+  let dt = clock.dt;
+  let numerator = qBar - G * hf * dt * surfaceDelta(hA, hB, dzFace) / p.dx;
+  let denominator = 1.0 + G * dt * n * n * abs(qSelf) / pow(hf, 7.0 / 3.0);
 
   var q = numerator / denominator;
 

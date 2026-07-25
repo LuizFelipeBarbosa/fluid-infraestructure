@@ -28,10 +28,30 @@ const EDGE_EAST: u32  = 2u;
 const EDGE_NORTH: u32 = 4u;
 const EDGE_SOUTH: u32 = 8u;
 
+// Reduction geometry, shared by both stages so the partial count is derivable in one place.
+const RED_WG: u32 = 256u;
+const RED_ITEMS: u32 = 64u;
+
+/// The timestep, and where simulated time lives.
+///
+/// Storage rather than uniform, and never round-tripped through the host. A CPU-computed timestep
+/// would depend on when the host chose to read the state back, which makes two runs of the same
+/// scenario disagree — and with that, replay, compare mode and every shareable result stop meaning
+/// anything. See docs/adr/0011.
+struct Clock {
+  dt: f32,
+  hMax: f32,
+  simTime: f32,
+  reductions: f32,
+}
+
 struct SimParams {
   nx: u32,
   ny: u32,
   dx: f32,          // metres. dy == dx by construction; the bundle spec forbids anisotropy.
+  // INITIAL timestep only. The authority is Clock.dt, which the hydraulics passes read; this seeds
+  // it, and remains the value in force when dtIntervalSteps is 0 (fixed-step mode, used by the
+  // analytic benchmarks where a varying dt would muddy the comparison).
   dt: f32,
   theta: f32,       // de Almeida flux weighting. 1.0 recovers plain Bates.
   nManning: f32,    // uniform for now; becomes a per-cell LUT lookup at M5.
@@ -45,6 +65,11 @@ struct SimParams {
   // disable it (nShallow == nManning) so they measure the scheme rather than the damping.
   nShallow: f32,
   shallowDepth: f32, // depth below which nShallow applies. 0 disables the override entirely.
+
+  alphaCfl: f32,      // Courant number. 0.7 is LISFLOOD-FP's default; 0.4-0.5 is the safer band.
+  maxDepthForDt: f32, // cap the depth that drives the CFL — see reduce_final.wgsl.
+  dtMax: f32,         // ceiling, so a nearly dry domain cannot step over the water's arrival.
+  dtIntervalSteps: u32, // substeps between reductions. 0 = fixed timestep, never recomputed.
 }
 
 fn edgeIsOpen(mask: u32, edge: u32) -> bool {

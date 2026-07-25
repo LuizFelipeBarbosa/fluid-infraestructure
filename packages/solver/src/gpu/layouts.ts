@@ -39,10 +39,12 @@ const uniform = (binding: number): Entry => ({
  */
 export const BINDINGS = {
   initFaces: ['z', 'dzx', 'dzy', 'params'],
-  momentum: ['h', 'qIn', 'qOut', 'dz', 'params'],
-  limiter: ['h', 'qx', 'qy', 'k', 'params'],
-  continuity: ['hIn', 'hOut', 'qx', 'qy', 'k', 'ledger', 'params'],
-  sources: ['h', 'ledger', 'params'],
+  momentum: ['h', 'qIn', 'qOut', 'dz', 'clock', 'params'],
+  limiter: ['h', 'qx', 'qy', 'k', 'clock', 'params'],
+  continuity: ['hIn', 'hOut', 'qx', 'qy', 'k', 'ledger', 'clock', 'params'],
+  sources: ['h', 'ledger', 'clock', 'params'],
+  reduceCells: ['h', 'partialSum', 'partialMax', 'params'],
+  reduceFinal: ['partialSum', 'partialMax', 'clock', 'params'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type PassId = keyof typeof BINDINGS;
@@ -53,6 +55,8 @@ export interface Layouts {
   readonly limiter: GPUBindGroupLayout;
   readonly continuity: GPUBindGroupLayout;
   readonly sources: GPUBindGroupLayout;
+  readonly reduceCells: GPUBindGroupLayout;
+  readonly reduceFinal: GPUBindGroupLayout;
 }
 
 export function createLayouts(device: GPUDevice): Layouts {
@@ -64,11 +68,25 @@ export function createLayouts(device: GPUDevice): Layouts {
     // One layout, two bind groups: (h, qxA, qxB, dzx) and (h, qyA, qyB, dzy).
     momentum: device.createBindGroupLayout({
       label: 'momentum',
-      entries: [storage(0, true), storage(1, true), storage(2, false), storage(3, true), uniform(4)],
+      entries: [
+        storage(0, true),
+        storage(1, true),
+        storage(2, false),
+        storage(3, true),
+        storage(4, true), // clock
+        uniform(5),
+      ],
     }),
     limiter: device.createBindGroupLayout({
       label: 'limiter',
-      entries: [storage(0, true), storage(1, true), storage(2, true), storage(3, false), uniform(4)],
+      entries: [
+        storage(0, true),
+        storage(1, true),
+        storage(2, true),
+        storage(3, false),
+        storage(4, true), // clock
+        uniform(5),
+      ],
     }),
     continuity: device.createBindGroupLayout({
       label: 'continuity',
@@ -79,13 +97,22 @@ export function createLayouts(device: GPUDevice): Layouts {
         storage(3, true),
         storage(4, true),
         storage(5, false), // ledger: atomic<u32>
-        uniform(6),
+        storage(6, true), // clock
+        uniform(7),
       ],
     }),
     // Updates h in place — safe, because every invocation touches only its own cell.
     sources: device.createBindGroupLayout({
       label: 'sources',
-      entries: [storage(0, false), storage(1, false), uniform(2)],
+      entries: [storage(0, false), storage(1, false), storage(2, true), uniform(3)],
+    }),
+    reduceCells: device.createBindGroupLayout({
+      label: 'reduceCells',
+      entries: [storage(0, true), storage(1, false), storage(2, false), uniform(3)],
+    }),
+    reduceFinal: device.createBindGroupLayout({
+      label: 'reduceFinal',
+      entries: [storage(0, true), storage(1, true), storage(2, false), uniform(3)],
     }),
   };
 }

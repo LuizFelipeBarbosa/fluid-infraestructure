@@ -13,7 +13,8 @@
 @group(0) @binding(3) var<storage, read>       qy:   array<f32>;
 @group(0) @binding(4) var<storage, read>       k:    array<f32>;
 @group(0) @binding(5) var<storage, read_write> ledger: array<atomic<u32>>;
-@group(0) @binding(6) var<uniform>             p:    SimParams;
+@group(0) @binding(6) var<storage, read>       clock: Clock;
+@group(0) @binding(7) var<uniform>             p:    SimParams;
 
 // Ledger channels. Fixed-point millilitres per square metre, accumulated as u32 pairs elsewhere;
 // at day 2 only the clamp channel is live, because it is the one that reveals a broken limiter.
@@ -51,15 +52,19 @@ fn continuity(@builtin(global_invocation_id) gid: vec3u) {
   }
 
   // Volume in minus volume out. dy cancels throughout, as in the limiter.
-  let netDepth = (west - east + north - south) * p.dt / p.dx;
+  let netDepth = (west - east + north - south) * clock.dt / p.dx;
   let updated = hIn[cell] + netDepth;
 
   // The limiter should make this unreachable. When it is not, the shortfall is REPORTED rather than
   // absorbed: a clamp to zero is water created from nothing, and a solver that quietly manufactures
   // water while printing a clean mass balance is worse than one that visibly fails.
   if (updated < 0.0) {
-    let deficitMicrometres = u32(min(-updated * 1.0e6, 4.0e9));
-    atomicAdd(&ledger[CH_CLAMP_GAIN], deficitMicrometres);
+    // Nanometres, and +0.5 before the cast: WGSL's f32->u32 conversion TRUNCATES toward zero, so
+    // a micrometre-scaled counter silently recorded 0 for every deficit under 1 um while the
+    // limiter's own rounding produces deficits around 1.5e-7 m. A ledger that reads zero because it
+    // cannot represent what it is counting is worse than no ledger.
+    let deficitNanometres = u32(min(-updated * 1.0e9 + 0.5, 4.0e9));
+    atomicAdd(&ledger[CH_CLAMP_GAIN], deficitNanometres);
     hOut[cell] = 0.0;
     return;
   }

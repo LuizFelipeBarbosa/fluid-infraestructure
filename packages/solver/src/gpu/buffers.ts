@@ -10,7 +10,7 @@
 
 import { SOLVER_F32_FIELDS } from './device.ts';
 
-/** Ledger channels, in fixed-point micrometres of depth. Only the clamp channel is live at day 2. */
+/** Ledger channels, in fixed-point NANOMETRES of depth. See continuity.wgsl on the cast. */
 export const LEDGER_CHANNELS = 16;
 
 export interface GridSize {
@@ -34,6 +34,10 @@ export interface StateBuffers {
   readonly qy: readonly [GPUBuffer, GPUBuffer];
   readonly k: GPUBuffer;
   readonly ledger: GPUBuffer;
+  /** dt / hMax / simTime, GPU-resident. Never round-tripped through the host. docs/adr/0011. */
+  readonly clock: GPUBuffer;
+  readonly partialSum: GPUBuffer;
+  readonly partialMax: GPUBuffer;
 }
 
 export interface BufferBudget {
@@ -98,6 +102,17 @@ export function createStateBuffers(device: GPUDevice, grid: GridSize): StateBuff
       size: LEDGER_CHANNELS * 4,
       usage: storageUsage(),
     }),
+    clock: device.createBuffer({ label: 'state.clock', size: CLOCK_BYTES, usage: storageUsage() }),
+    partialSum: device.createBuffer({
+      label: 'state.partialSum',
+      size: partialCount(grid) * 4,
+      usage: storageUsage(),
+    }),
+    partialMax: device.createBuffer({
+      label: 'state.partialMax',
+      size: partialCount(grid) * 4,
+      usage: storageUsage(),
+    }),
   };
 }
 
@@ -109,7 +124,17 @@ export function destroyStatic(b: StaticBuffers): void {
 }
 
 export function destroyState(b: StateBuffers): void {
-  for (const buf of [...b.h, ...b.qx, ...b.qy, b.k, b.ledger]) buf.destroy();
+  for (const buf of [
+    ...b.h,
+    ...b.qx,
+    ...b.qy,
+    b.k,
+    b.ledger,
+    b.clock,
+    b.partialSum,
+    b.partialMax,
+  ])
+    buf.destroy();
 }
 
 // --- SimParams ---------------------------------------------------------------------------------
@@ -118,7 +143,7 @@ export function destroyState(b: StateBuffers): void {
 // of 16 bytes; the field order here is chosen so nothing straddles a boundary and no padding is
 // needed between members.
 
-export const SIM_PARAMS_BYTES = 48;
+export const SIM_PARAMS_BYTES = 64;
 
 /** Open-boundary flags. Must match the EDGE_* constants in common.wgsl. */
 export const EDGE = { WEST: 1, EAST: 2, NORTH: 4, SOUTH: 8 } as const;
@@ -140,7 +165,29 @@ export interface SimParams {
   readonly nShallow?: number | undefined;
   /** Depth below which `nShallow` applies. 0 disables the override; analytic cases use 0. */
   readonly shallowDepth?: number | undefined;
+
+  /** Courant number. LISFLOOD-FP ships 0.7; 0.4-0.5 is the safer band and our default. */
+  readonly alphaCfl?: number | undefined;
+  /**
+   * Cap on the depth that drives the CFL condition. Without it one deep cell — a canalised reach
+   * crossing the tile — sets the timestep for a floodplain orders of magnitude shallower.
+   */
+  readonly maxDepthForDt?: number | undefined;
+  /** Ceiling on dt, so a nearly dry domain cannot step over the water's arrival. */
+  readonly dtMax?: number | undefined;
+  /** Substeps between reductions. 0 = fixed timestep (analytic benchmarks); 16 is the default. */
+  readonly dtIntervalSteps?: number | undefined;
 }
+
+/** Must match RED_WG * RED_ITEMS in common.wgsl. */
+export const REDUCE_CELLS_PER_WORKGROUP = 256 * 64;
+
+export function partialCount(grid: GridSize): number {
+  return Math.max(1, Math.ceil((grid.nx * grid.ny) / REDUCE_CELLS_PER_WORKGROUP));
+}
+
+/** dt, hMax, simTime, reductions — must match `Clock` in common.wgsl. */
+export const CLOCK_BYTES = 16;
 
 /**
  * Faces are stored per cell as the EAST and SOUTH face of each (see common.wgsl), so the west face
@@ -185,5 +232,9 @@ export function packSimParams(p: SimParams): ArrayBuffer {
   u32[9] = openEdges;
   f32[10] = p.nShallow ?? p.nManning;
   f32[11] = p.shallowDepth ?? 0;
+  f32[12] = p.alphaCfl ?? 0.5;
+  f32[13] = p.maxDepthForDt ?? 3.0;
+  f32[14] = p.dtMax ?? 10.0;
+  u32[15] = p.dtIntervalSteps ?? 0;
   return buffer;
 }

@@ -30,6 +30,8 @@ export interface Pipelines {
   readonly limiter: GPUComputePipeline;
   readonly continuity: GPUComputePipeline;
   readonly sources: GPUComputePipeline;
+  readonly reduceCells: GPUComputePipeline;
+  readonly reduceFinal: GPUComputePipeline;
 }
 
 export const WORKGROUP_SIZE = 8;
@@ -41,6 +43,8 @@ export class SolverStatics {
   readonly layouts: Layouts;
   readonly pipelines: Pipelines;
   readonly shaders: ShaderSources;
+  /** The parameters these pipelines were built with. `dt` here is the INITIAL dt only. */
+  readonly params: SimParams;
   /** Hash of the shader text that produced these pipelines; recorded with every benchmark. */
   readonly shaderDigest: string;
   private readonly initFacesGroup: GPUBindGroup;
@@ -57,6 +61,7 @@ export class SolverStatics {
     layouts: Layouts;
     pipelines: Pipelines;
     shaders: ShaderSources;
+    params: SimParams;
     shaderDigest: string;
     initFacesGroup: GPUBindGroup;
   }) {
@@ -66,6 +71,7 @@ export class SolverStatics {
     this.layouts = parts.layouts;
     this.pipelines = parts.pipelines;
     this.shaders = parts.shaders;
+    this.params = parts.params;
     this.shaderDigest = parts.shaderDigest;
     this.initFacesGroup = parts.initFacesGroup;
   }
@@ -118,6 +124,8 @@ export class SolverStatics {
       limiter: pipeline('limiter', layouts.limiter, shaders.limiter, 'limiterK'),
       continuity: pipeline('continuity', layouts.continuity, shaders.continuity, 'continuity'),
       sources: pipeline('sources', layouts.sources, shaders.sources, 'sources'),
+      reduceCells: pipeline('reduceCells', layouts.reduceCells, shaders.reduce_cells, 'reduceCells'),
+      reduceFinal: pipeline('reduceFinal', layouts.reduceFinal, shaders.reduce_final, 'reduceFinal'),
     };
 
     const initFacesGroup = device.createBindGroup({
@@ -138,6 +146,7 @@ export class SolverStatics {
       layouts,
       pipelines,
       shaders,
+      params,
       shaderDigest: shaderDigest(shaders),
       initFacesGroup,
     });

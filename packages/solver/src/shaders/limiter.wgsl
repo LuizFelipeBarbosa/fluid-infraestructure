@@ -17,7 +17,8 @@
 @group(0) @binding(1) var<storage, read>       qx: array<f32>;
 @group(0) @binding(2) var<storage, read>       qy: array<f32>;
 @group(0) @binding(3) var<storage, read_write> k:  array<f32>;
-@group(0) @binding(4) var<uniform>             p:  SimParams;
+@group(0) @binding(4) var<storage, read>       clock: Clock;
+@group(0) @binding(5) var<uniform>             p:  SimParams;
 
 @compute @workgroup_size(8, 8)
 fn limiterK(@builtin(global_invocation_id) gid: vec3u) {
@@ -42,5 +43,5 @@ fn limiterK(@builtin(global_invocation_id) gid: vec3u) {
     k[cell] = 1.0;
     return;
   }
-  k[cell] = min(1.0, h[cell] * p.dx / (outflow * p.dt));
+  k[cell] = min(1.0, h[cell] * p.dx / (outflow * clock.dt));
 }
