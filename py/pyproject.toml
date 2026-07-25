@@ -1,0 +1,73 @@
+[project]
+name = "climatesim"
+version = "0.0.1"
+description = "Preprocessing pipeline: any region on Earth -> a simulation-ready terrain bundle."
+readme = "../README.md"
+license = { text = "MIT" }
+
+# 3.13, not 3.14. Not because 3.14 is broken — rasterio 1.5 ships cp314 wheels — but because numba
+# carries our Priority-Flood implementation and there is no upside to being early there. Flipping
+# is one line; a py314.yml CI job tracks when it becomes boring. See docs/adr/0008.
+requires-python = ">=3.13,<3.14"
+
+dependencies = [
+  # Raster IO and reprojection. GDAL rides inside the rasterio wheel and PROJ inside pyproj —
+  # neither is ever installed separately, which is what keeps conda off the critical path.
+  "rasterio>=1.5,<2",
+  "pyproj>=3.7,<4",
+  "rioxarray>=0.20",
+  "numpy>=2.3,<3",
+  "scipy>=1.16,<2",
+  "numba>=0.62",
+  # Vector IO. pyogrio, never fiona — fiona tops out at cp313 and we want the 3.14 door open.
+  "shapely>=2.1,<3",
+  "pyogrio>=0.13",
+  "geopandas>=1.1",
+  "pyarrow>=25",
+  # Catalogue + transport
+  "pystac-client>=0.9",
+  "httpx>=0.28",
+  # LiDAR. laspy + lazrs, never the pdal python bindings — they have no PyPI wheels at all.
+  "laspy[lazrs]>=2.7",
+  # CLI + contracts
+  "typer>=0.16",
+  "pydantic>=2.11",
+  "jsonschema>=4.23",
+  "orjson",
+  "platformdirs",
+  "tqdm",
+]
+
+[project.optional-dependencies]
+# The HTTP seam. Declared so the shape is visible; not built in v1.
+service = ["fastapi", "uvicorn"]
+
+[project.scripts]
+csim = "climatesim.cli:app"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-cov",
+  "hypothesis",
+  "ruff",
+  "mypy",
+  "check-jsonschema",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["climatesim"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,14 @@
+{
+  // One typecheck pass over everything. We use explicit `.ts` specifiers throughout because both
+  // Node 26 (type stripping) and Deno resolve them natively — which is what lets bench/ import the
+  // shipping solver source directly instead of a build artefact. `noEmit` is required to allow it.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": ["packages/*/src/**/*.ts", "packages/*/test/**/*.ts", "bench/**/*.ts"],
+  "exclude": ["node_modules", "**/dist"]
+}

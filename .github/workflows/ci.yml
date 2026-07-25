@@ -1,0 +1,94 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Architectural boundaries and types. Cheap, and they catch the two mistakes that would
+  # quietly dismantle the verification story (see justfile check-boundaries).
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with: { version: 10.18.0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: '26', cache: pnpm }
+      - uses: extractions/setup-just@v3
+      - run: pnpm install --frozen-lockfile
+      - run: just check-boundaries
+      - run: pnpm exec tsc -b --pretty false
+
+  # The physics gates. These run the SHIPPING WGSL — bench/ imports the shaders verbatim, it never
+  # copies them — under two independent implementations.
+  #
+  # lavapipe is Mesa's software Vulkan rasteriser. It is slow and it is deterministic, and the
+  # second property is why it is here: a software device gives reproducible bit patterns across
+  # runners, which is what makes exact-hash goldens meaningful at all.
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: lavapipe (software Vulkan)
+          - os: macos-15
+            label: Apple GPU (Metal)
+    runs-on: ${{ matrix.os }}
+    name: bench (${{ matrix.label }})
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install lavapipe
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers vulkan-tools libvulkan1
+          vulkaninfo --summary || true
+
+      - uses: pnpm/action-setup@v4
+        with: { version: 10.18.0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: '26', cache: pnpm }
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: v2.x }
+      - uses: extractions/setup-just@v3
+
+      - run: pnpm install --frozen-lockfile
+
+      # Record what we ran on. When a golden hash moves, the toolchain diff is the first thing to
+      # check — a Mesa point release is a far more likely cause than a physics regression.
+      - name: Record toolchain
+        run: |
+          echo "node   $(node --version)"
+          echo "deno   $(deno --version | head -1)"
+          echo "dawn   $(node -p "require('./node_modules/webgpu/package.json').version")"
+          [ "$RUNNER_OS" = "Linux" ] && dpkg -s mesa-vulkan-drivers | grep ^Version || true
+
+      - name: bench hello (M0 gate 1)
+        run: just bench hello
+
+      # Tier 0 is empty until day 2. Once lake_at_rest lands this is the gate that makes CI red
+      # when the physics is wrong, which is the entire point of the harness.
+      - name: bench tier0
+        run: just bench tier0
+        continue-on-error: true
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with: { enable-cache: true }
+      - run: uv sync --project py
+      - run: uv run --project py ruff check climatesim
+        working-directory: py
+        continue-on-error: true
+      - run: uv run --project py pytest
+        working-directory: py
+        continue-on-error: true
