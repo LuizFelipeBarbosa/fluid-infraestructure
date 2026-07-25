@@ -22,8 +22,25 @@ fn initFaces(@builtin(global_invocation_id) gid: vec3u) {
   let cell = cellIndex(i, j, p.nx);
   let zSelf = z[cell];
 
-  // Domain-edge faces have no neighbour. Zero is the closed-boundary value; an open boundary is
-  // handled in continuity via the edge flags, not by inventing a bed difference here.
-  dzx[cell] = select(0.0, zSelf - z[cellIndex(i + 1u, j, p.nx)], i + 1u < p.nx);
-  dzy[cell] = select(0.0, zSelf - z[cellIndex(i, j + 1u, p.nx)], j + 1u < p.ny);
+  // Domain-edge faces have no neighbour, so the bed difference is LINEARLY EXTRAPOLATED from the
+  // face inside it rather than zeroed. A wall ignores this (momentum forces q = 0 outright), but a
+  // transmissive outflow boundary needs it: the outflow is driven by the bed slope continuing past
+  // the edge, and a zero there would stand the water up against an invisible step.
+  if (i + 1u < p.nx) {
+    dzx[cell] = zSelf - z[cellIndex(i + 1u, j, p.nx)];
+  } else if (i > 0u) {
+    let inner = cellIndex(i - 1u, j, p.nx);
+    dzx[cell] = z[inner] - zSelf;
+  } else {
+    dzx[cell] = 0.0;
+  }
+
+  if (j + 1u < p.ny) {
+    dzy[cell] = zSelf - z[cellIndex(i, j + 1u, p.nx)];
+  } else if (j > 0u) {
+    let inner = cellIndex(i, j - 1u, p.nx);
+    dzy[cell] = z[inner] - zSelf;
+  } else {
+    dzy[cell] = 0.0;
+  }
 }

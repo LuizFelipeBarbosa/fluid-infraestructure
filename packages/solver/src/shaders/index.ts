@@ -14,7 +14,7 @@
  * identical shader, which is the property that matters.
  */
 
-const PASSES = ['init_faces', 'momentum', 'limiter', 'continuity'] as const;
+const PASSES = ['init_faces', 'momentum', 'limiter', 'continuity', 'sources'] as const;
 
 export type PassName = (typeof PASSES)[number];
 

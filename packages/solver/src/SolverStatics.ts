@@ -29,6 +29,7 @@ export interface Pipelines {
   readonly momentumY: GPUComputePipeline;
   readonly limiter: GPUComputePipeline;
   readonly continuity: GPUComputePipeline;
+  readonly sources: GPUComputePipeline;
 }
 
 export const WORKGROUP_SIZE = 8;
@@ -116,6 +117,7 @@ export class SolverStatics {
       momentumY: pipeline('momentumY', layouts.momentum, shaders.momentum, 'momentumY'),
       limiter: pipeline('limiter', layouts.limiter, shaders.limiter, 'limiterK'),
       continuity: pipeline('continuity', layouts.continuity, shaders.continuity, 'continuity'),
+      sources: pipeline('sources', layouts.sources, shaders.sources, 'sources'),
     };
 
     const initFacesGroup = device.createBindGroup({

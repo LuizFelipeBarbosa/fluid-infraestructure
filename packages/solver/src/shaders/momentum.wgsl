@@ -39,7 +39,7 @@ fn momentumUpdate(hA: f32, hB: f32, dzFace: f32, qSelf: f32, qPrev: f32, qNext: 
 
   let qBar = p.theta * qSelf + (1.0 - p.theta) * 0.5 * (qPrev + qNext);
 
-  let n = manningAt(hf, p.nManning);
+  let n = manningAt(hf, p);
   let numerator = qBar - G * hf * p.dt * surfaceDelta(hA, hB, dzFace) / p.dx;
   let denominator = 1.0 + G * p.dt * n * n * abs(qSelf) / pow(hf, 7.0 / 3.0);
 
@@ -64,8 +64,22 @@ fn momentumX(@builtin(global_invocation_id) gid: vec3u) {
 
   let cell = cellIndex(i, j, p.nx);
 
-  // The east face of the last column has no neighbour: closed boundary.
-  if (i + 1u >= p.nx) { qOut[cell] = 0.0; return; }
+  // The east face of the last column has no neighbour.
+  //
+  // Closed: no flux, full stop. Open: a transmissive (zero depth-gradient) outflow — the ghost cell
+  // beyond the edge is given the same depth, so the water-surface slope at the face reduces to the
+  // extrapolated bed slope and water leaves at whatever rate that drives. Deliberately NOT a
+  // normal-depth condition computed from Manning: on the inclined-plane benchmark that would be
+  // prescribing the analytic answer at the very boundary we are trying to validate.
+  if (i + 1u >= p.nx) {
+    if (edgeIsOpen(p.openEdges, EDGE_EAST)) {
+      let hA = h[cell];
+      qOut[cell] = momentumUpdate(hA, hA, dz[cell], qIn[cell], qIn[cell], qIn[cell]);
+    } else {
+      qOut[cell] = 0.0;
+    }
+    return;
+  }
 
   // At the row ends there is no upstream or downstream face to weight against. Falling back to the
   // face's own value is equivalent to theta = 1 there, which is the stable choice — the alternative
@@ -85,7 +99,15 @@ fn momentumY(@builtin(global_invocation_id) gid: vec3u) {
 
   let cell = cellIndex(i, j, p.nx);
 
-  if (j + 1u >= p.ny) { qOut[cell] = 0.0; return; }
+  if (j + 1u >= p.ny) {
+    if (edgeIsOpen(p.openEdges, EDGE_SOUTH)) {
+      let hA = h[cell];
+      qOut[cell] = momentumUpdate(hA, hA, dz[cell], qIn[cell], qIn[cell], qIn[cell]);
+    } else {
+      qOut[cell] = 0.0;
+    }
+    return;
+  }
 
   let qSelf = qIn[cell];
   let qPrev = select(qSelf, qIn[cellIndex(i, j - 1u, p.nx)], j > 0u);

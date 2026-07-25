@@ -118,7 +118,10 @@ export function destroyState(b: StateBuffers): void {
 // of 16 bytes; the field order here is chosen so nothing straddles a boundary and no padding is
 // needed between members.
 
-export const SIM_PARAMS_BYTES = 32;
+export const SIM_PARAMS_BYTES = 48;
+
+/** Open-boundary flags. Must match the EDGE_* constants in common.wgsl. */
+export const EDGE = { WEST: 1, EAST: 2, NORTH: 4, SOUTH: 8 } as const;
 
 export interface SimParams {
   readonly nx: number;
@@ -129,9 +132,44 @@ export interface SimParams {
   readonly nManning: number;
   readonly hDry: number;
   readonly froudeClamp: boolean;
+  /** Uniform rainfall in m/s. The first Forcing; 0 for a dry run. */
+  readonly rainRate?: number | undefined;
+  /** Bitmask of EDGE.*. Only EAST and SOUTH are supported — see `assertSupportedEdges`. */
+  readonly openEdges?: number | undefined;
+  /** Roughness below `shallowDepth`. Defaults to `nManning`, i.e. no override. */
+  readonly nShallow?: number | undefined;
+  /** Depth below which `nShallow` applies. 0 disables the override; analytic cases use 0. */
+  readonly shallowDepth?: number | undefined;
+}
+
+/**
+ * Faces are stored per cell as the EAST and SOUTH face of each (see common.wgsl), so the west face
+ * of column 0 and the north face of row 0 have no storage at all. A wall needs none — the flux is
+ * simply absent — but a transmissive outflow does, so those two edges cannot currently be opened.
+ *
+ * This throws rather than ignoring the flag. Silently dropping a requested open boundary would show
+ * up as water mysteriously ponding against the domain edge, which is a genuinely hard thing to
+ * diagnose from the output.
+ */
+export function assertSupportedEdges(openEdges: number): void {
+  const unsupported = openEdges & (EDGE.WEST | EDGE.NORTH);
+  if (unsupported !== 0) {
+    const names = [
+      unsupported & EDGE.WEST ? 'WEST' : '',
+      unsupported & EDGE.NORTH ? 'NORTH' : '',
+    ].filter(Boolean);
+    throw new Error(
+      `Open ${names.join(' and ')} boundary requested, but the per-cell face layout stores only ` +
+        'east and south faces, so those edges have no face to carry the outflow. Orient the ' +
+        'domain so it drains east/south, or extend the face buffers by one row and column.',
+    );
+  }
 }
 
 export function packSimParams(p: SimParams): ArrayBuffer {
+  const openEdges = p.openEdges ?? 0;
+  assertSupportedEdges(openEdges);
+
   const buffer = new ArrayBuffer(SIM_PARAMS_BYTES);
   const u32 = new Uint32Array(buffer);
   const f32 = new Float32Array(buffer);
@@ -143,5 +181,9 @@ export function packSimParams(p: SimParams): ArrayBuffer {
   f32[5] = p.nManning;
   f32[6] = p.hDry;
   u32[7] = p.froudeClamp ? 1 : 0;
+  f32[8] = p.rainRate ?? 0;
+  u32[9] = openEdges;
+  f32[10] = p.nShallow ?? p.nManning;
+  f32[11] = p.shallowDepth ?? 0;
   return buffer;
 }

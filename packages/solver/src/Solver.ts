@@ -5,10 +5,10 @@
  * both ping-pong parities. Two Solvers against one `SolverStatics` is compare mode.
  *
  * Pass order per substep:
- *   momentumX -> momentumY -> limiter -> continuity
+ *   momentumX -> momentumY -> limiter -> continuity -> sources
  *
- * `sources` (rainfall, infiltration, drainage) and `reduce_hmax` (the adaptive timestep) slot in
- * after continuity from day 4; the ordering above is already the final one.
+ * `reduce_hmax` (the GPU-resident adaptive timestep) slots in after sources; the ordering above is
+ * otherwise final.
  */
 
 import {
@@ -26,6 +26,7 @@ interface Parity {
   readonly momentumY: GPUBindGroup;
   readonly limiter: GPUBindGroup;
   readonly continuity: GPUBindGroup;
+  readonly sources: GPUBindGroup;
 }
 
 export class Solver {
@@ -129,6 +130,12 @@ export class Solver {
           b(6, statics.params),
         ],
       }),
+      // Applied to the depth continuity just wrote, i.e. the `next` parity.
+      sources: device.createBindGroup({
+        label: `sources[${parity}]`,
+        layout: layouts.sources,
+        entries: [b(0, h[next]), b(1, ledger), b(2, statics.params)],
+      }),
     };
   }
 
@@ -160,6 +167,12 @@ export class Solver {
 
       pass.setPipeline(pipelines.continuity);
       pass.setBindGroup(0, p.continuity);
+      pass.dispatchWorkgroups(workgroupsX, workgroupsY);
+
+      // Sources last: rain lands on the depth the flux update just produced, so a cell that both
+      // drains and receives in one substep does so in the physically sensible order.
+      pass.setPipeline(pipelines.sources);
+      pass.setBindGroup(0, p.sources);
       pass.dispatchWorkgroups(workgroupsX, workgroupsY);
 
       pass.end();

@@ -42,6 +42,7 @@ export const BINDINGS = {
   momentum: ['h', 'qIn', 'qOut', 'dz', 'params'],
   limiter: ['h', 'qx', 'qy', 'k', 'params'],
   continuity: ['hIn', 'hOut', 'qx', 'qy', 'k', 'ledger', 'params'],
+  sources: ['h', 'ledger', 'params'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type PassId = keyof typeof BINDINGS;
@@ -51,6 +52,7 @@ export interface Layouts {
   readonly momentum: GPUBindGroupLayout;
   readonly limiter: GPUBindGroupLayout;
   readonly continuity: GPUBindGroupLayout;
+  readonly sources: GPUBindGroupLayout;
 }
 
 export function createLayouts(device: GPUDevice): Layouts {
@@ -79,6 +81,11 @@ export function createLayouts(device: GPUDevice): Layouts {
         storage(5, false), // ledger: atomic<u32>
         uniform(6),
       ],
+    }),
+    // Updates h in place — safe, because every invocation touches only its own cell.
+    sources: device.createBindGroupLayout({
+      label: 'sources',
+      entries: [storage(0, false), storage(1, false), uniform(2)],
     }),
   };
 }

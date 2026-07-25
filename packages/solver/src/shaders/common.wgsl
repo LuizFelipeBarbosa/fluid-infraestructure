@@ -22,11 +22,11 @@
 
 const G: f32 = 9.80665;
 
-// Manning's n for a film too thin for a land-cover value to be meaningful. The friction term
-// n^2|q|/hf^(7/3) is stiff as hf -> 0; raising n there is the standard damping, and it is applied
-// through the denominator (semi-implicit) so it can never reverse the sign of q.
-const N_SHALLOW: f32 = 0.10;
-const H_SHALLOW: f32 = 0.03;
+// Open-boundary bitmask for SimParams.openEdges. An edge not named here is a wall.
+const EDGE_WEST: u32  = 1u;
+const EDGE_EAST: u32  = 2u;
+const EDGE_NORTH: u32 = 4u;
+const EDGE_SOUTH: u32 = 8u;
 
 struct SimParams {
   nx: u32,
@@ -37,6 +37,18 @@ struct SimParams {
   nManning: f32,    // uniform for now; becomes a per-cell LUT lookup at M5.
   hDry: f32,        // wet/dry threshold, metres. 2e-4 for rain-on-grid.
   froudeClamp: u32, // 0 disables, for isolating the clamp's effect in benchmarks.
+  rainRate: f32,    // m/s applied uniformly. The first Forcing; sources.wgsl generalises it at M5.
+  openEdges: u32,   // EDGE_* bitmask. 0 = fully closed.
+  // Roughness for a film too thin for a land-cover value to mean anything. The friction term
+  // n^2|q|/hf^(7/3) is stiff as hf -> 0, and raising n there is the standard damping. It is a
+  // NUMERICAL choice, not a physical one, which is why it is a parameter: the analytic benchmarks
+  // disable it (nShallow == nManning) so they measure the scheme rather than the damping.
+  nShallow: f32,
+  shallowDepth: f32, // depth below which nShallow applies. 0 disables the override entirely.
+}
+
+fn edgeIsOpen(mask: u32, edge: u32) -> bool {
+  return (mask & edge) != 0u;
 }
 
 fn cellIndex(i: u32, j: u32, nx: u32) -> u32 {
@@ -71,8 +83,9 @@ fn surfaceDelta(hA: f32, hB: f32, dz: f32) -> f32 {
   return (hB - hA) - dz;
 }
 
-// Depth-varying roughness. Below H_SHALLOW a film behaves nothing like open-channel flow, and the
-// land-cover n makes the friction term explode rather than damp.
-fn manningAt(hf: f32, nBase: f32) -> f32 {
-  return select(nBase, N_SHALLOW, hf < H_SHALLOW);
+// Depth-varying roughness. Below `shallowDepth` a film behaves nothing like open-channel flow, and
+// the land-cover n makes the friction term explode rather than damp. Setting shallowDepth to 0
+// turns the override off, which is what the analytic cases do.
+fn manningAt(hf: f32, p: SimParams) -> f32 {
+  return select(p.nManning, p.nShallow, hf < p.shallowDepth);
 }

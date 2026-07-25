@@ -9,8 +9,9 @@ import type { BenchCase } from './case.ts';
 import { hello } from '../cases/hello.ts';
 import { lakeAtRest } from '../cases/tier0/lake_at_rest.ts';
 import { determinism } from '../cases/tier0/determinism.ts';
+import { swashesRainPlane } from '../cases/tier1/swashes_rain_plane.ts';
 
-export const REGISTRY: readonly BenchCase[] = [hello, lakeAtRest, determinism];
+export const REGISTRY: readonly BenchCase[] = [hello, lakeAtRest, determinism, swashesRainPlane];
 
 /** Accepts a case name, a tier name, or "all". */
 export function resolveCases(selector: string): readonly BenchCase[] {
