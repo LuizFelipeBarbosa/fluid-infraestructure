@@ -7,9 +7,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Generated bundles and the source-data cache. Never committed — fixtures/ is the
-# committed counterpart, and it is deliberately tiny.
-bundles/
-data/
+# Generated bundles and the source-data cache. Never committed — fixtures/bundles/ is the
+# committed counterpart, and it is deliberately tiny. Root-anchored so the fixtures stay tracked.
+/bundles/
+/data/
 
 .DS_Store

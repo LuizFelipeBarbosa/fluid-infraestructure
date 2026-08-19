@@ -61,6 +61,39 @@ check-boundaries:
       || (echo "FAIL: bench/ contains a .wgsl file — it must import the shipping shaders" && exit 1)
     @echo "PASS: architectural boundaries intact"
 
+# ---------------------------------------------------------------- pipeline
+#
+# bbox -> a versioned csb/0 bundle -> a headless, mass-checked storm over it.
+# The M1 slice: `just prepare --preset sao-paulo` then `just sim bundles/sao-paulo-anadem-10m.csb`.
+
+# Build a terrain bundle. Pass `--preset sao-paulo` or `--bbox W,S,E,N`; see `csim prepare --help`.
+prepare *ARGS:
+    uv run --project py csim prepare {{ARGS}}
+
+# Re-check an existing bundle: schema, checksums, identity, physical invariants.
+validate BUNDLE:
+    uv run --project py csim validate {{BUNDLE}}
+
+# One-screen summary of a bundle.
+inspect BUNDLE:
+    uv run --project py csim inspect {{BUNDLE}}
+
+# Rain over a prepared bundle, headlessly, with the mass ledger asserted.
+# Flags: --rain mm/h, --minutes N, --drain N, --open east,south. Defaults: 70 mm/h x 60 min.
+sim BUNDLE *ARGS:
+    node bench/sim.ts {{BUNDLE}} {{ARGS}}
+
+# Same, under Deno/wgpu — the second WGSL implementation.
+sim-deno BUNDLE *ARGS:
+    deno run --allow-read --allow-env bench/sim.ts {{BUNDLE}} {{ARGS}}
+
+# Run the storm AND open a local 3D replay of it (writes <bundle>.replay.html next to the bundle).
+# The replay is self-contained: it works from file://, offline, no server. Sim flags pass through.
+view BUNDLE *ARGS:
+    node bench/sim.ts {{BUNDLE}} {{ARGS}} --export {{BUNDLE}}.frames.json --pois tools/pois/sao-paulo.json
+    node tools/viewer/build.mjs {{BUNDLE}}.frames.json {{BUNDLE}}.replay.html
+    open {{BUNDLE}}.replay.html
+
 # ---------------------------------------------------------------- data
 
 # Reachability of every dataset on the critical path. Run this before blaming your own code

@@ -43,7 +43,16 @@ result carries its full parameter set and its provenance.
 just setup          # uv sync + pnpm install
 just bench hello    # prove WebGPU works headlessly under both runtimes
 just bench tier0    # prove the physics is right before trusting a single pixel
+
+just prepare --preset sao-paulo-city             # ANADEM -> bundles/…csb (whole city, 40 km, no key)
+just sim  bundles/sao-paulo-city-anadem-10m.csb  # 70 mm/h x 60 min, headless, mass-checked
+just view bundles/sao-paulo-city-anadem-10m.csb  # same run + a local 3D replay (opens in a browser)
 ```
+
+There is no live viewer yet; `just sim` is the headless runner — it rains on a bundle, asserts the
+mass ledger closes, and prints the depth-band summary and its caveats. `just view` additionally
+writes a self-contained HTML replay (orbit camera, time scrubber, landmark labels) next to the
+bundle — precomputed frames, not the live M1a viewer.
 
 ## Design notes
 

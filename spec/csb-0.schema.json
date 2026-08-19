@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://climate-simulator.invalid/spec/csb-0.schema.json",
+  "title": "csb/0 bundle manifest",
+  "description": "Version-zero bundle manifest. MAJOR VERSION 0 CARRIES NO COMPATIBILITY GUARANTEE: any csb/0 bundle may need regenerating at any commit. csb/1 is frozen at M4 from two real bundles that differ (docs/design/plan-revision-1.md, decision 5). Two rules survive into csb/1 unchanged and are normative now: readers MUST refuse an unknown major version, and readers MUST ignore unknown keys and unknown layer ids. A bundle is a DIRECTORY: manifest.json (this schema), provenance.json, checksums.txt, layers/*.",
+  "type": "object",
+  "required": [
+    "csbVersion",
+    "bundleId",
+    "grid",
+    "layers",
+    "quality",
+    "capabilities",
+    "solverHints",
+    "attribution",
+    "disclaimer"
+  ],
+  "properties": {
+    "csbVersion": {
+      "const": "csb/0",
+      "description": "Readers parse the major out of 'csb/<major>' and refuse majors they do not know."
+    },
+    "bundleId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Content hash: sha256 over the canonical manifest (bundleId set to the empty string, JSON with sorted keys and no whitespace) followed by the decompressed bytes of every layer in manifest order. Scenario URLs carry this."
+    },
+    "grid": {
+      "type": "object",
+      "required": ["nx", "ny", "dx", "dy", "originX", "originY", "yAxis", "crs", "verticalDatum", "datumOffsetM", "zQuantBits"],
+      "properties": {
+        "nx": { "type": "integer", "minimum": 16, "maximum": 4096 },
+        "ny": { "type": "integer", "minimum": 16, "maximum": 4096 },
+        "dx": { "type": "number", "exclusiveMinimum": 0 },
+        "dy": { "type": "number", "exclusiveMinimum": 0, "description": "MUST equal dx in csb/0 and csb/1." },
+        "originX": { "type": "number", "description": "Projected coordinate of the CENTRE of cell (0,0)." },
+        "originY": { "type": "number", "description": "Projected coordinate of the CENTRE of cell (0,0)." },
+        "yAxis": {
+          "const": "down",
+          "description": "Row 0 is northmost. Stated once here, asserted in BOTH readers — this is the single most common silent-flip bug in geospatial pipelines."
+        },
+        "crs": {
+          "type": "object",
+          "required": ["epsg", "selectedBy", "maxScaleErrorPpm"],
+          "properties": {
+            "epsg": { "type": "integer" },
+            "wkt2": { "type": "string" },
+            "selectedBy": { "type": "string" },
+            "maxScaleErrorPpm": { "type": "number", "minimum": 0 }
+          }
+        },
+        "verticalDatum": {
+          "type": "object",
+          "required": ["epsg", "confidence"],
+          "properties": {
+            "epsg": { "type": "integer" },
+            "confidence": { "enum": ["verified", "offset-applied", "unresolved"] },
+            "note": { "type": "string" }
+          }
+        },
+        "datumOffsetM": {
+          "type": "number",
+          "description": "z_true = z + datumOffsetM. The z layer is DATUM-RELATIVE; nothing downstream may reconstruct absolute elevation into solver arithmetic (docs/adr/0003)."
+        },
+        "zQuantBits": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 16,
+          "description": "NORMATIVE QUANTISATION. Every z sample MUST be an integer multiple of 2^-zQuantBits metres, with fewer than 2^24 quanta of magnitude, so every z, every water surface built on it, and every difference between them is exactly representable in fp32. Sterbenz's lemma does NOT cover a deep water surface over a shallow bed — exactness must come from the operands being representable (bench/cases/tier0/terrain.ts). Writers pick the finest zQuantBits the relief range permits, capped at 16 (0.015 mm)."
+        }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "path", "dtype", "sha256"],
+        "properties": {
+          "id": { "type": "string" },
+          "path": { "type": "string" },
+          "dtype": { "enum": ["f32", "u8", "u16"] },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Hash of the DECOMPRESSED payload — ny*nx samples, row-major, C-order, little-endian, no header — so verification is independent of gzip metadata."
+          }
+        }
+      },
+      "description": "csb/0 ships exactly one layer: id 'z', datum-relative f32 elevation. z MUST be f32 and datum-relative, never u16-quantised — quantise-then-difference reintroduces exactly the cancellation the design avoids. Readers MUST ignore layer ids they do not know."
+    },
+    "quality": {
+      "type": "object",
+      "required": ["demSource", "demType", "demBuiltUpRmseM", "coverageFraction"],
+      "properties": {
+        "demSource": { "type": "string" },
+        "demType": {
+          "enum": ["dtm", "dsm", "dsm-corrected"],
+          "description": "DSM-vs-DTM is a CORRECTNESS claim, distinct from the resolution claim in capabilities.fidelityTier (docs/adr/0009). 'dsm-corrected' is a machine-learned bare-earth estimate (ANADEM, GEDTM30)."
+        },
+        "demBuiltUpRmseM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Vertical error of the source in built-up areas, metres, from a per-source constant table. Drives the fidelity tier: full requires <= 0.30 m, screening requires <= 3.5 m."
+        },
+        "coverageFraction": { "type": "number", "minimum": 0, "maximum": 1 },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": ["simulate", "bareEarth", "fidelityTier"],
+      "properties": {
+        "simulate": {
+          "type": "boolean",
+          "description": "Hard gate, not a banner. False when quality.demType is 'dsm' — roofs-as-lakes are perfectly subcritical and mass-conserving, so no runtime gate can catch them."
+        },
+        "bareEarth": { "type": "boolean" },
+        "fidelityTier": {
+          "enum": ["full", "screening"],
+          "description": "'screening' means the qualitative ankle/knee/waist depth legend only; a metre-labelled legend is structurally unavailable at this tier."
+        }
+      }
+    },
+    "solverHints": {
+      "type": "object",
+      "required": ["theta", "alphaCfl", "wetDryM", "dtIntervalSteps", "maxDepthForDtM"],
+      "properties": {
+        "theta": { "type": "number", "minimum": 0.5, "maximum": 1 },
+        "alphaCfl": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "wetDryM": { "type": "number", "exclusiveMinimum": 0 },
+        "dtIntervalSteps": { "type": "integer", "minimum": 0 },
+        "maxDepthForDtM": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "attribution": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+    "disclaimer": { "type": "string", "minLength": 1 }
+  }
+}

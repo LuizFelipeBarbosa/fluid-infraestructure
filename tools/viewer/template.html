@@ -1,0 +1,935 @@
+<!doctype html>
+<!--
+  The precomputed replay viewer — a stopgap until the M1a live viewer exists.
+
+  `tools/viewer/build.mjs` injects a frames export (from `just sim … --export`) into the
+  placeholder inside the csim-data script tag below (the placeholder token must appear NOWHERE
+  else in this file) and writes a single self-contained HTML file that runs from file:// with no
+  server and no build step. WebGL2, no libraries.
+
+  Design: a night-storm instrument console — single committed dark world, Archivo + IBM Plex Mono,
+  water-blue accent, amber reserved for the honesty banner. The one flourish is the hyetograph
+  timeline; everything else stays quiet.
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onde a Água Vai</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --ground: #14181d;
+    --panel: rgba(24, 30, 38, 0.82);
+    --panel-edge: rgba(139, 152, 165, 0.18);
+    --ink: #e8edf2;
+    --muted: #8b98a5;
+    --faint: #5d6873;
+    --water: #4aa8d8;
+    --amber: #d9a441;
+    --sans: 'Archivo', system-ui, -apple-system, sans-serif;
+    --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    overflow: hidden;
+  }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #scene.dragging { cursor: grabbing; }
+
+  .overlay { position: fixed; z-index: 2; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    border-radius: 6px;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  .panel-close {
+    position: absolute; top: 4px; right: 4px; width: 20px; height: 20px;
+    border: none; border-radius: 4px; background: transparent; color: var(--faint);
+    font-size: 13px; line-height: 1; cursor: pointer; font-family: var(--sans);
+  }
+  .panel-close:hover { color: var(--ink); background: rgba(139, 152, 165, 0.15); }
+  .panel-close:focus-visible { outline: 2px solid var(--water); outline-offset: 1px; }
+
+  #restore {
+    right: 18px; bottom: 18px; padding: 7px 12px; display: none;
+    border: 1px solid var(--panel-edge); border-radius: 6px; cursor: pointer;
+    background: var(--panel); color: var(--muted); font-family: var(--sans); font-size: 11.5px;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  #restore:hover { color: var(--ink); }
+  #restore:focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
+
+  /* ---- identity, top-left ---- */
+  #identity { top: 18px; left: 18px; max-width: 380px; padding: 14px 26px 16px 18px; }
+  #identity .eyebrow {
+    font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--water); font-weight: 600; margin-bottom: 6px;
+  }
+  #identity h1 {
+    font-size: 24px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.1;
+    text-wrap: balance; margin-bottom: 8px;
+  }
+  #identity .storm {
+    font-family: var(--mono); font-size: 11.5px; color: var(--muted); line-height: 1.55;
+  }
+  #identity .storm b { color: var(--ink); font-weight: 500; }
+
+  /* ---- screening-tier banner, top-centre ---- */
+  #tier {
+    top: 18px; left: 50%; transform: translateX(-50%);
+    max-width: min(560px, calc(100vw - 460px));
+    padding: 9px 26px 9px 12px;
+    border-left: 3px solid var(--amber);
+    font-size: 11.5px; line-height: 1.45; color: var(--muted);
+  }
+  #tier b { color: var(--amber); font-weight: 600; }
+
+  /* ---- legend + live readout, right ---- */
+  #legend { top: 18px; right: 18px; width: 235px; padding: 13px 16px 14px; }
+  #legend .head {
+    font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--faint); font-weight: 600; margin-bottom: 10px;
+  }
+  .band { display: flex; align-items: center; gap: 9px; padding: 4px 0; }
+  .band .swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+  .band .name { font-size: 12.5px; color: var(--ink); flex: 1; }
+  .band .name small { color: var(--faint); font-size: 11px; }
+  .band .pct {
+    font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums;
+    color: var(--ink); min-width: 52px; text-align: right;
+  }
+  #legend .divider { height: 1px; background: var(--panel-edge); margin: 10px 0; }
+  .readout { display: flex; justify-content: space-between; padding: 2.5px 0; font-size: 11.5px; }
+  .readout .k { color: var(--faint); }
+  .readout .v { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+  .readout .v.raining { color: var(--water); }
+  #legend label.toggle {
+    display: flex; align-items: center; gap: 7px; margin-top: 8px;
+    font-size: 11.5px; color: var(--muted); cursor: pointer; user-select: none;
+  }
+  #legend label.toggle input { accent-color: var(--water); }
+
+  /* ---- compass ---- */
+  #compass {
+    right: 18px; top: 300px; width: 44px; height: 44px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 13px; color: var(--muted);
+    user-select: none;
+  }
+
+  /* ---- POI + accumulation markers ---- */
+  #pois, #accs { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+  .poi {
+    position: absolute; transform: translate(-50%, -100%);
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    white-space: nowrap; will-change: left, top;
+  }
+  .poi .tag {
+    font-size: 10.5px; font-weight: 500; letter-spacing: 0.02em; color: var(--ink);
+    background: rgba(20, 24, 29, 0.72); border: 1px solid var(--panel-edge);
+    border-radius: 4px; padding: 2px 6px;
+  }
+  .poi .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--water); border: 1.5px solid var(--ink);
+    box-shadow: 0 0 5px rgba(0, 0, 0, 0.7);
+  }
+  .acc {
+    position: absolute; transform: translate(-50%, -100%);
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    white-space: nowrap; will-change: left, top;
+  }
+  .acc .badge {
+    width: 19px; height: 19px; border-radius: 50%;
+    background: #134a86; border: 1.5px solid #9fd3ee; color: #e8f4fc;
+    font-family: var(--mono); font-size: 10.5px; font-weight: 500;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 7px rgba(0, 0, 0, 0.8);
+  }
+  .acc .depth {
+    font-family: var(--mono); font-size: 9.5px; color: #9fd3ee;
+    background: rgba(20, 24, 29, 0.72); border-radius: 3px; padding: 1px 4px;
+  }
+
+  /* ---- accumulation list ---- */
+  #acclist { top: 218px; left: 18px; width: 316px; padding: 13px 16px 12px; }
+  #acclist .head {
+    font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--faint); font-weight: 600; margin-bottom: 8px;
+  }
+  #acclist ol { list-style: none; max-height: clamp(110px, calc(100vh - 620px), 300px); overflow-y: auto; }
+  #acclist li {
+    display: flex; gap: 9px; align-items: baseline; padding: 3.5px 0;
+    font-size: 11.5px; color: var(--muted); line-height: 1.35;
+  }
+  #acclist li .rank {
+    font-family: var(--mono); font-size: 10.5px; color: #9fd3ee; min-width: 20px; flex: none;
+  }
+  #acclist li b { color: var(--ink); font-weight: 500; font-family: var(--mono); }
+  #acclist .foot { margin-top: 7px; font-size: 9.5px; color: var(--faint); line-height: 1.45; }
+
+  /* ---- timeline console, bottom ---- */
+  #console {
+    left: 50%; bottom: 18px; transform: translateX(-50%);
+    width: min(860px, calc(100vw - 36px));
+    padding: 14px 26px 12px 18px;
+  }
+  #console .row { display: flex; align-items: center; gap: 14px; }
+  button.play {
+    width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--panel-edge);
+    background: rgba(74, 168, 216, 0.14); color: var(--ink); cursor: pointer;
+    font-size: 15px; display: flex; align-items: center; justify-content: center; flex: none;
+  }
+  button.play:hover { background: rgba(74, 168, 216, 0.26); }
+  button.play:focus-visible, input:focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
+
+  .track-wrap { flex: 1; position: relative; height: 46px; }
+  .track {
+    position: absolute; inset: 8px 0 14px 0; border-radius: 4px; overflow: hidden;
+    background: rgba(139, 152, 165, 0.10);
+  }
+  .rainband {
+    position: absolute; top: 0; bottom: 0; left: 0;
+    background: repeating-linear-gradient(
+      104deg,
+      rgba(74, 168, 216, 0.34) 0 1.5px,
+      rgba(74, 168, 216, 0.06) 1.5px 7px
+    );
+    border-right: 1px solid rgba(74, 168, 216, 0.65);
+  }
+  .rainband .lbl, .drylbl {
+    position: absolute; top: 50%; transform: translateY(-50%);
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em; white-space: nowrap;
+  }
+  .rainband .lbl { left: 10px; color: #9fd3ee; }
+  .drylbl { color: var(--faint); }
+  .tick { position: absolute; bottom: 0; width: 1px; height: 4px; background: var(--faint); opacity: 0.55; }
+  .playhead {
+    position: absolute; top: 4px; bottom: 10px; width: 2px; margin-left: -1px;
+    background: var(--ink); pointer-events: none;
+    box-shadow: 0 0 6px rgba(232, 237, 242, 0.5);
+  }
+  input[type=range] {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 46px; background: transparent;
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 18px; height: 46px; background: transparent; border: none;
+  }
+  .clock {
+    font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums;
+    color: var(--ink); min-width: 88px; text-align: right; flex: none;
+  }
+  .clock small { display: block; font-size: 10px; color: var(--faint); letter-spacing: 0.08em; }
+  #console .hint {
+    margin-top: 8px; font-size: 10.5px; color: var(--faint); letter-spacing: 0.02em;
+    display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  #console .hint kbd {
+    font-family: var(--mono); font-size: 10px; border: 1px solid var(--panel-edge);
+    border-radius: 3px; padding: 0 4px; color: var(--muted);
+  }
+
+  /* ---- footer honesty line ---- */
+  #footer {
+    left: 18px; bottom: 18px; max-width: 330px;
+    padding: 10px 26px 10px 14px; font-size: 10px; line-height: 1.55; color: var(--faint);
+  }
+  #footer b { color: var(--muted); font-weight: 500; }
+
+  #fallback {
+    position: fixed; inset: 0; display: none; place-items: center; z-index: 5;
+    background: var(--ground); color: var(--muted); font-size: 14px; text-align: center; padding: 40px;
+  }
+
+  @media (max-width: 980px) {
+    #tier { display: none; }
+    #legend { top: auto; bottom: 118px; right: 12px; width: 205px; }
+    #compass { display: none; }
+    #identity { max-width: 300px; }
+    #footer { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="scene" aria-label="Three-dimensional replay of simulated rainfall flooding over São Paulo terrain. The text summary in the footer and the accumulation list carry the same result."></canvas>
+<div id="fallback"><div>This viewer needs WebGL2, which this browser did not provide.<br>The result it would have shown: <span id="fallback-summary"></span></div></div>
+<div id="pois" aria-hidden="true"></div>
+<div id="accs" aria-hidden="true"></div>
+
+<div id="acclist" class="overlay panel closable">
+  <div class="head">Where water accumulates</div>
+  <ol id="acc-rows"></ol>
+  <div class="foot">Ranked by peak depth over the run, one point per pond (600 m separation);
+  a 1 km boundary margin is excluded because the closed walls stack water artificially.
+  The deepest sites trace the Tietê/Pinheiros valleys and reservoir beds — open water is treated
+  as dry terrain here, and with closed boundaries the rivers collect their whole catchment.
+  Depths are model upper bounds — no drainage network, no infiltration.</div>
+</div>
+
+<div id="identity" class="overlay panel closable">
+  <div class="eyebrow">climate-simulator · replay da simulação</div>
+  <h1>Onde a Água Vai</h1>
+  <div class="storm" id="storm-line"></div>
+</div>
+
+<div id="tier" class="overlay panel closable">
+  <b>Screening tier.</b> ANADEM 30 m bare-earth terrain — read depths as bands
+  (ankle / knee / waist), not metres. No infiltration, no drainage network: an upper bound
+  in which all rain runs off.
+</div>
+
+<div id="legend" class="overlay panel closable">
+  <div class="head">Flooded area · live</div>
+  <div class="band"><div class="swatch" style="background:#7cc7e8"></div><div class="name">ankle <small>≥ 0.1 m</small></div><div class="pct" id="pct-0">—</div></div>
+  <div class="band"><div class="swatch" style="background:#3a8ac4"></div><div class="name">knee <small>≥ 0.4 m</small></div><div class="pct" id="pct-1">—</div></div>
+  <div class="band"><div class="swatch" style="background:#134a86"></div><div class="name">waist <small>≥ 1.0 m</small></div><div class="pct" id="pct-2">—</div></div>
+  <div class="divider"></div>
+  <div class="readout"><span class="k">rain</span><span class="v" id="rain-state">—</span></div>
+  <div class="readout"><span class="k">fallen so far</span><span class="v" id="fallen">—</span></div>
+  <div class="readout"><span class="k">domain</span><span class="v" id="domain"></span></div>
+  <label class="toggle"><input type="checkbox" id="poi-toggle" checked> landmarks</label>
+  <label class="toggle"><input type="checkbox" id="acc-toggle" checked> accumulation points</label>
+  <label class="toggle"><input type="checkbox" id="flow-toggle" checked> water flow</label>
+</div>
+
+<div id="compass" class="overlay panel closable" title="north"><span id="needle">N↑</span></div>
+
+<div id="console" class="overlay panel closable">
+  <div class="row">
+    <button class="play" id="play" aria-label="Play or pause the replay">▶</button>
+    <div class="track-wrap">
+      <div class="track">
+        <div class="rainband" id="rainband"><span class="lbl" id="rain-lbl"></span></div>
+        <span class="drylbl" id="dry-lbl">drainage</span>
+        <div id="ticks"></div>
+      </div>
+      <div class="playhead" id="playhead"></div>
+      <input type="range" id="scrub" min="0" max="1000" value="0" step="1"
+             aria-label="Simulation time scrubber">
+    </div>
+    <div class="clock"><span id="clock">t = 0 min</span><small id="clock-sub">STORM</small></div>
+  </div>
+  <div class="hint">
+    <span>drag rotate · wheel zoom · shift-drag pan · <kbd>space</kbd> play · <kbd>←</kbd><kbd>→</kbd> step</span>
+    <span id="speed-note"></span>
+  </div>
+</div>
+
+<div id="footer" class="overlay panel closable">
+  <b id="summary-text"></b><br>
+  <span id="disclaimer"></span>
+  Terrain shown at 6× vertical exaggeration on a <span id="grid-note"></span> display grid
+  (max-pooled from the 10 m simulation). Peak depths beyond 3 m are order-of-magnitude only.<br>
+  <span id="attribution"></span>
+</div>
+
+<button id="restore" class="overlay">restore panels</button>
+
+<script id="csim-data" type="application/json">__DATA_JSON__</script>
+<script>
+'use strict';
+const DATA = JSON.parse(document.getElementById('csim-data').textContent);
+const META = DATA.meta;
+const EXAG = 6;
+
+// ---------- decode ----------
+function b64bytes(s) {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+const W = DATA.terrain.w, H = DATA.terrain.h, DX = DATA.terrain.dxM;
+const EXTENT = Math.max(W, H) * DX;
+const zRaw = new Uint16Array(b64bytes(DATA.terrain.data).buffer);
+const zM = new Float32Array(W * H);
+const zSpan = DATA.terrain.zMaxM - DATA.terrain.zMinM;
+for (let i = 0; i < zRaw.length; i++) zM[i] = DATA.terrain.zMinM + (zRaw[i] / 65535) * zSpan;
+const FRAMES = DATA.frames.map(f => ({
+  t: f.t,
+  bands: f.bands,
+  h: b64bytes(f.h),
+  v: new Int8Array(b64bytes(f.v).buffer),
+}));
+const T_END = FRAMES[FRAMES.length - 1].t;
+const T_RAIN = META.rainedSeconds;
+const DEPTH_STEP = META.depthStepM;
+const FLOW = DATA.flow; // { w, h, dxM, stepMps }
+
+// ---------- static UI ----------
+const el = id => document.getElementById(id);
+el('storm-line').innerHTML =
+  `<b>${META.rainMmPerHour} mm/h × ${Math.round(T_RAIN / 60)} min</b> — a ~25-year one-hour ` +
+  `storm (Martinez &amp; Magni IDF) over São Paulo · ANADEM → ` +
+  `10 m grid · EPSG:${META.epsg} · terrain ${Math.round(META.elevationMinM)}–` +
+  `${Math.round(META.elevationMaxM)} m`;
+el('domain').textContent = (W * DX / 1000).toFixed(1) + ' × ' + (H * DX / 1000).toFixed(1) + ' km';
+el('summary-text').textContent = META.summary;
+el('disclaimer').textContent = META.disclaimer + ' ';
+el('attribution').textContent = META.attribution.join(' ');
+el('fallback-summary').textContent = META.summary;
+el('grid-note').textContent = DX + ' m';
+el('rain-lbl').textContent = META.rainMmPerHour + ' mm/h';
+el('rainband').style.width = (100 * T_RAIN / T_END) + '%';
+el('dry-lbl').style.left = 'calc(' + (100 * T_RAIN / T_END) + '% + 10px)';
+{
+  const ticks = el('ticks');
+  for (const f of FRAMES) {
+    const d = document.createElement('div');
+    d.className = 'tick';
+    d.style.left = (100 * f.t / T_END) + '%';
+    ticks.appendChild(d);
+  }
+}
+
+// ---------- closable panels ----------
+{
+  const hidden = new Set();
+  const restore = el('restore');
+  for (const panel of document.querySelectorAll('.panel.closable')) {
+    const btn = document.createElement('button');
+    btn.className = 'panel-close';
+    btn.textContent = '×';
+    btn.setAttribute('aria-label', 'close panel');
+    btn.addEventListener('click', () => {
+      panel.style.display = 'none';
+      hidden.add(panel);
+      restore.style.display = 'block';
+      restore.textContent = `restore panels (${hidden.size})`;
+    });
+    panel.appendChild(btn);
+  }
+  restore.addEventListener('click', () => {
+    for (const panel of hidden) panel.style.display = '';
+    hidden.clear();
+    restore.style.display = 'none';
+  });
+}
+
+// ---------- webgl ----------
+const canvas = el('scene');
+const gl = canvas.getContext('webgl2', { antialias: true });
+if (!gl) { el('fallback').style.display = 'grid'; throw new Error('no webgl2'); }
+
+function shader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, shader(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+const FOG =
+  'uniform vec2 uFog;\n' +
+  'vec3 fogged(vec3 c, float dist){ return mix(c, vec3(0.078,0.094,0.113), smoothstep(uFog.x, uFog.y, dist)); }';
+
+const terrainProg = program(`#version 300 es
+  uniform mat4 uVP;
+  in vec3 aPos; in vec3 aCol;
+  out vec3 vCol; out float vDist;
+  void main(){ vCol = aCol; vec4 p = uVP * vec4(aPos,1.0); vDist = p.w; gl_Position = p; }`,
+  `#version 300 es
+  precision highp float;
+  in vec3 vCol; in float vDist; out vec4 o;
+  ${FOG}
+  void main(){ o = vec4(fogged(vCol, vDist), 1.0); }`);
+
+const waterProg = program(`#version 300 es
+  uniform mat4 uVP;
+  in vec3 aPos; in float aDepth;
+  out float vDepth; out float vDist;
+  void main(){
+    vDepth = aDepth;
+    vec3 p = aPos; p.y += max(aDepth, 0.0) * float(${EXAG});
+    vec4 q = uVP * vec4(p, 1.0); vDist = q.w; gl_Position = q;
+  }`,
+  `#version 300 es
+  precision highp float;
+  in float vDepth; in float vDist; out vec4 o;
+  ${FOG}
+  void main(){
+    float a = smoothstep(0.025, 0.10, vDepth);
+    if (a < 0.01) discard;
+    vec3 shallow = vec3(0.486, 0.780, 0.910);
+    vec3 mid     = vec3(0.227, 0.541, 0.769);
+    vec3 deep    = vec3(0.075, 0.290, 0.525);
+    vec3 c = mix(shallow, mid, clamp(vDepth / 0.4, 0.0, 1.0));
+    c = mix(c, deep, clamp((vDepth - 0.4) / 0.8, 0.0, 1.0));
+    a *= mix(0.55, 0.94, clamp(vDepth / 1.2, 0.0, 1.0));
+    o = vec4(fogged(c, vDist) * a, a); // premultiplied
+  }`);
+
+// Geometry: one shared grid. Positions in metres, y = exaggerated height above zMin.
+const N = W * H;
+const positions = new Float32Array(N * 3);
+const colors = new Float32Array(N * 3);
+const yAt = i => (zM[i] - DATA.terrain.zMinM) * EXAG;
+for (let r = 0; r < H; r++) {
+  for (let c = 0; c < W; c++) {
+    const i = r * W + c;
+    positions[i * 3] = c * DX;
+    positions[i * 3 + 1] = yAt(i);
+    positions[i * 3 + 2] = r * DX; // row 0 = north; camera starts south looking north
+  }
+}
+// Hypsometric tint + lambert hillshade, precomputed per vertex.
+{
+  const lo = [0.133, 0.145, 0.118], md = [0.294, 0.278, 0.235], hi = [0.447, 0.420, 0.365];
+  const L = (() => { const v = [-0.45, 0.78, -0.42], n = Math.hypot(...v); return v.map(x => x / n); })();
+  for (let r = 0; r < H; r++) {
+    for (let c = 0; c < W; c++) {
+      const i = r * W + c;
+      const xw = yAt(r * W + Math.max(c - 1, 0)), xe = yAt(r * W + Math.min(c + 1, W - 1));
+      const zn = yAt(Math.max(r - 1, 0) * W + c), zs = yAt(Math.min(r + 1, H - 1) * W + c);
+      let nx = (xw - xe) / (2 * DX), nz = (zn - zs) / (2 * DX), ny = 1;
+      const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
+      const shade = 0.5 + 0.55 * Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
+      const t = (zM[i] - DATA.terrain.zMinM) / zSpan;
+      const a = t < 0.5 ? lo : md, b = t < 0.5 ? md : hi, f = t < 0.5 ? t * 2 : (t - 0.5) * 2;
+      for (let k = 0; k < 3; k++) colors[i * 3 + k] = (a[k] + (b[k] - a[k]) * f) * shade;
+    }
+  }
+}
+const indices = new Uint32Array((W - 1) * (H - 1) * 6);
+{
+  let k = 0;
+  for (let r = 0; r < H - 1; r++) {
+    for (let c = 0; c < W - 1; c++) {
+      const i = r * W + c;
+      indices[k++] = i; indices[k++] = i + W; indices[k++] = i + 1;
+      indices[k++] = i + 1; indices[k++] = i + W; indices[k++] = i + W + 1;
+    }
+  }
+}
+const depthAttr = new Float32Array(N);
+
+function makeVao(attrs) {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const buffers = {};
+  for (const [loc, data, size, dynamic] of attrs) {
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, data, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+    buffers[loc] = b;
+  }
+  const ib = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+  return { vao, buffers };
+}
+const tPos = gl.getAttribLocation(terrainProg, 'aPos'), tCol = gl.getAttribLocation(terrainProg, 'aCol');
+const wPos = gl.getAttribLocation(waterProg, 'aPos'), wDep = gl.getAttribLocation(waterProg, 'aDepth');
+const terrainVao = makeVao([[tPos, positions, 3, false], [tCol, colors, 3, false]]);
+const waterVao = makeVao([[wPos, positions, 3, false], [wDep, depthAttr, 1, true]]);
+const uVPt = gl.getUniformLocation(terrainProg, 'uVP');
+const uVPw = gl.getUniformLocation(waterProg, 'uVP');
+// Fog scaled to the domain so a 10 km neighbourhood and a 40 km city both read correctly.
+gl.useProgram(terrainProg);
+gl.uniform2f(gl.getUniformLocation(terrainProg, 'uFog'), EXTENT * 0.7, EXTENT * 4.2);
+gl.useProgram(waterProg);
+gl.uniform2f(gl.getUniformLocation(waterProg, 'uFog'), EXTENT * 0.7, EXTENT * 4.2);
+
+// ---------- matrices ----------
+function perspective(fov, aspect, near, far) {
+  const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
+  return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
+}
+function lookAt(e, t, up) {
+  let zx = e[0] - t[0], zy = e[1] - t[1], zz = e[2] - t[2];
+  let zl = Math.hypot(zx, zy, zz); zx /= zl; zy /= zl; zz /= zl;
+  let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+  const xl = Math.hypot(xx, xy, xz); xx /= xl; xy /= xl; xz /= xl;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  return new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
+    -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1]);
+}
+function mul(a, b) {
+  const o = new Float32Array(16);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+    let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k];
+    o[i * 4 + j] = s;
+  }
+  return o;
+}
+
+// ---------- camera ----------
+const cam = {
+  target: [W * DX / 2, zSpan * EXAG * 0.25, H * DX / 2],
+  radius: EXTENT * 0.95, azimuth: 0, elevation: 0.62,
+};
+function eye() {
+  const ce = Math.cos(cam.elevation);
+  return [
+    cam.target[0] + cam.radius * ce * Math.sin(cam.azimuth),
+    cam.target[1] + cam.radius * Math.sin(cam.elevation),
+    cam.target[2] + cam.radius * ce * Math.cos(cam.azimuth),
+  ];
+}
+let vpDirty = true;
+function viewProj() {
+  const aspect = canvas.width / canvas.height;
+  return mul(perspective(0.9, aspect, EXTENT / 500, EXTENT * 9), lookAt(eye(), cam.target, [0, 1, 0]));
+}
+
+// ---------- interaction ----------
+// Plain mouse events with window-level move tracking: the widest-compatibility input path.
+let drag = null;
+canvas.addEventListener('mousedown', e => {
+  e.preventDefault();
+  drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 };
+  canvas.classList.add('dragging');
+});
+addEventListener('mousemove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) {
+    const s = cam.radius * 0.0016;
+    const ca = Math.cos(cam.azimuth), sa = Math.sin(cam.azimuth);
+    cam.target[0] -= (dx * ca) * s - (dy * -sa) * s;
+    cam.target[2] += (dx * sa) * s + (dy * ca) * s;
+  } else {
+    cam.azimuth -= dx * 0.005;
+    cam.elevation = Math.min(1.5, Math.max(0.08, cam.elevation + dy * 0.004));
+  }
+  vpDirty = true; requestRender();
+});
+const endDrag = () => { drag = null; canvas.classList.remove('dragging'); };
+addEventListener('mouseup', endDrag);
+addEventListener('blur', endDrag);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  cam.radius = Math.min(EXTENT * 4, Math.max(EXTENT * 0.06, cam.radius * Math.exp(e.deltaY * 0.0012)));
+  vpDirty = true; requestRender();
+}, { passive: false });
+
+// ---------- marker layers (landmarks + accumulation points) ----------
+const markerNodes = [];
+const groundIndex = (x, z) => {
+  const col = Math.min(W - 1, Math.max(0, Math.round(x / DX)));
+  const row = Math.min(H - 1, Math.max(0, Math.round(z / DX)));
+  return row * W + col;
+};
+{
+  const wrap = el('pois');
+  for (const p of DATA.pois ?? []) {
+    const node = document.createElement('div');
+    node.className = 'poi';
+    node.innerHTML = '<span class="tag"></span><span class="dot"></span>';
+    node.querySelector('.tag').textContent = p.name;
+    wrap.appendChild(node);
+    markerNodes.push({ node, world: [p.x, yAt(groundIndex(p.x, p.z)) + 4 * EXAG, p.z] });
+  }
+  el('poi-toggle').addEventListener('change', e => {
+    wrap.style.display = e.target.checked ? '' : 'none';
+    requestRender();
+  });
+  if (!(DATA.pois ?? []).length) el('poi-toggle').closest('label').style.display = 'none';
+}
+{
+  const wrap = el('accs');
+  const rows = el('acc-rows');
+  for (const a of DATA.accumulation ?? []) {
+    // Depths beyond the display cap read as a bound, not a number — the screening tier's rule.
+    const depthLabel = a.peakM > 2.5 ? '2.5+ m' : '~' + a.peakM.toFixed(1) + ' m';
+    const node = document.createElement('div');
+    node.className = 'acc';
+    node.innerHTML = '<span class="badge"></span><span class="depth"></span>';
+    node.querySelector('.badge').textContent = a.rank;
+    node.querySelector('.depth').textContent = depthLabel;
+    wrap.appendChild(node);
+    const y = yAt(groundIndex(a.x, a.z)) + Math.min(a.peakM, META.depthMaxM) * EXAG + 3 * EXAG;
+    markerNodes.push({ node, world: [a.x, y, a.z] });
+
+    const li = document.createElement('li');
+    const where = a.near ? `${a.near.km} km from ${a.near.name}` : 'unnamed area';
+    const when = a.stillRising ? 'still rising at the end' : `peaked at t = ${Math.round(a.tPeakS / 60)} min`;
+    li.innerHTML =
+      `<span class="rank"></span><span><b>${depthLabel}</b> · ≈${a.areaHa} ha ≥ knee · ${where} · ${when}</span>`;
+    li.querySelector('.rank').textContent = '#' + a.rank;
+    rows.appendChild(li);
+  }
+  el('acc-toggle').addEventListener('change', e => {
+    wrap.style.display = e.target.checked ? '' : 'none';
+    requestRender();
+  });
+  if (!(DATA.accumulation ?? []).length) {
+    el('acc-toggle').closest('label').style.display = 'none';
+    el('acclist').style.display = 'none';
+  }
+}
+function updateMarkers(vp) {
+  const cw = canvas.clientWidth, ch = canvas.clientHeight;
+  for (const { node, world } of markerNodes) {
+    const x = world[0], y = world[1], z = world[2];
+    const cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
+    const cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
+    const cw4 = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+    if (cw4 <= 0) { node.style.display = 'none'; continue; }
+    const sx = (cx / cw4 * 0.5 + 0.5) * cw;
+    const sy = (1 - (cy / cw4 * 0.5 + 0.5)) * ch;
+    if (sx < -80 || sx > cw + 80 || sy < -40 || sy > ch + 40) { node.style.display = 'none'; continue; }
+    node.style.display = '';
+    node.style.left = sx + 'px';
+    node.style.top = sy + 'px';
+  }
+}
+
+// ---------- flow streaks ----------
+// Particles advected by the exported velocity field (v = q/h from the solver), drawn as short
+// comet streaks pointing along the flow. The advection speed is exaggerated for legibility —
+// direction and convergence are the signal, so streaks exist to show where water is HEADING.
+const PARTICLES = 6000;
+const SPEED_K = 220; // 1 m/s of water -> 220 m of streak drift per wall-second (visual scale)
+const parts = new Float32Array(PARTICLES * 4); // x, z, age, ttl (ttl 0 = respawn on next tick)
+const streakData = new Float32Array(PARTICLES * 2 * 4); // per streak: tail vec4, head vec4 (w = alpha)
+let flowOn = false;
+
+const streakProg = program(`#version 300 es
+  uniform mat4 uVP;
+  in vec4 aPos;
+  out float vA; out float vDist;
+  void main(){ vA = aPos.w; vec4 q = uVP * vec4(aPos.xyz, 1.0); vDist = q.w; gl_Position = q; }`,
+  `#version 300 es
+  precision highp float;
+  in float vA; in float vDist; out vec4 o;
+  ${FOG}
+  void main(){ o = vec4(fogged(vec3(0.75, 0.92, 1.0), vDist) * vA, vA); }`);
+gl.useProgram(streakProg);
+gl.uniform2f(gl.getUniformLocation(streakProg, 'uFog'), EXTENT * 0.7, EXTENT * 4.2);
+const uVPs = gl.getUniformLocation(streakProg, 'uVP');
+const streakVao = gl.createVertexArray();
+const streakBuf = gl.createBuffer();
+gl.bindVertexArray(streakVao);
+gl.bindBuffer(gl.ARRAY_BUFFER, streakBuf);
+gl.bufferData(gl.ARRAY_BUFFER, streakData.byteLength, gl.DYNAMIC_DRAW);
+{
+  const sPos = gl.getAttribLocation(streakProg, 'aPos');
+  gl.enableVertexAttribArray(sPos);
+  gl.vertexAttribPointer(sPos, 4, gl.FLOAT, false, 0, 0);
+}
+gl.bindVertexArray(null);
+
+function respawnParticle(k) {
+  for (let tries = 0; tries < 25; tries++) {
+    const x = Math.random() * W * DX;
+    const z = Math.random() * H * DX;
+    if (depthAttr[groundIndex(x, z)] > 0.06) {
+      parts[k * 4] = x;
+      parts[k * 4 + 1] = z;
+      parts[k * 4 + 3] = 3 + Math.random() * 5;
+      parts[k * 4 + 2] = Math.random() * parts[k * 4 + 3] * 0.5; // stagger the fade envelopes
+      return;
+    }
+  }
+  parts[k * 4] = -1e9; // nowhere wet found this round — park it and retry shortly
+  parts[k * 4 + 2] = 0;
+  parts[k * 4 + 3] = 0.4;
+}
+
+function updateParticles(dtWall) {
+  const { a, b, f } = frameAt(simT);
+  const fa = a.v, fb = b.v;
+  const fw = FLOW.w, fdx = FLOW.dxM, step = FLOW.stepMps;
+  for (let k = 0; k < PARTICLES; k++) {
+    let age = parts[k * 4 + 2] + dtWall;
+    if (age >= parts[k * 4 + 3]) { respawnParticle(k); age = parts[k * 4 + 2]; }
+    parts[k * 4 + 2] = age;
+    const x = parts[k * 4], z = parts[k * 4 + 1];
+
+    const fc = Math.min(fw - 1, Math.max(0, (x / fdx) | 0));
+    const fr = Math.min(FLOW.h - 1, Math.max(0, (z / fdx) | 0));
+    const fi = (fr * fw + fc) * 2;
+    const vx = (fa[fi] + (fb[fi] - fa[fi]) * f) * step;
+    const vz = (fa[fi + 1] + (fb[fi + 1] - fa[fi + 1]) * f) * step;
+    const speed = Math.hypot(vx, vz);
+
+    const nx = x + vx * SPEED_K * dtWall;
+    const nz = z + vz * SPEED_K * dtWall;
+    parts[k * 4] = nx;
+    parts[k * 4 + 1] = nz;
+
+    const gi = groundIndex(nx, nz);
+    const depth = depthAttr[gi];
+    let alpha = Math.min(1, 0.35 + speed / 0.7) * Math.sin(Math.PI * Math.min(age / parts[k * 4 + 3], 1));
+    if (depth < 0.04 || speed < 0.02 || nx < 0 || nz < 0 || nx > W * DX || nz > H * DX) alpha = 0;
+    const y = yAt(gi) + depth * EXAG + 2;
+    const len = Math.min(340, 60 + speed * 160);
+    const inv = speed > 1e-6 ? len / speed : 0;
+    const o = k * 8;
+    streakData[o] = nx - vx * inv;
+    streakData[o + 1] = y;
+    streakData[o + 2] = nz - vz * inv;
+    streakData[o + 3] = 0; // the tail fades to nothing — the streak points where water goes
+    streakData[o + 4] = nx;
+    streakData[o + 5] = y;
+    streakData[o + 6] = nz;
+    streakData[o + 7] = alpha;
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, streakBuf);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, streakData);
+}
+
+let lastFlowTick = 0;
+function flowLoop(now) {
+  if (!flowOn) return;
+  updateParticles(Math.min(0.05, (now - lastFlowTick) / 1000 || 0.016));
+  lastFlowTick = now;
+  render();
+  requestAnimationFrame(flowLoop);
+}
+function setFlow(on) {
+  flowOn = on;
+  if (on) { lastFlowTick = performance.now(); requestAnimationFrame(flowLoop); }
+  else requestRender();
+}
+el('flow-toggle').addEventListener('change', e => setFlow(e.target.checked));
+
+// ---------- playback ----------
+let simT = 0;
+let playing = false;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const PLAY_SECONDS = 24; // wall-clock length of one full replay
+el('speed-note').textContent = '~' + Math.round(T_END / PLAY_SECONDS) + '× real time';
+
+function frameAt(t) {
+  let i = 0;
+  while (i < FRAMES.length - 2 && FRAMES[i + 1].t <= t) i++;
+  const a = FRAMES[i], b = FRAMES[Math.min(i + 1, FRAMES.length - 1)];
+  const f = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 0;
+  return { a, b, f };
+}
+function applyTime(t) {
+  simT = Math.min(T_END, Math.max(0, t));
+  const { a, b, f } = frameAt(simT);
+  const ha = a.h, hb = b.h;
+  for (let i = 0; i < N; i++) depthAttr[i] = (ha[i] + (hb[i] - ha[i]) * f) * DEPTH_STEP;
+  gl.bindBuffer(gl.ARRAY_BUFFER, waterVao.buffers[wDep]);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, depthAttr);
+
+  for (let k = 0; k < 3; k++) {
+    const pct = 100 * (a.bands[k] + (b.bands[k] - a.bands[k]) * f);
+    el('pct-' + k).textContent = pct.toFixed(1) + ' %';
+  }
+  const raining = simT < T_RAIN;
+  const rs = el('rain-state');
+  rs.textContent = raining ? META.rainMmPerHour + ' mm/h' : 'stopped';
+  rs.classList.toggle('raining', raining);
+  el('fallen').textContent = (Math.min(simT, T_RAIN) / 3600 * META.rainMmPerHour).toFixed(0) + ' mm';
+  el('clock').textContent = 't = ' + Math.round(simT / 60) + ' min';
+  el('clock-sub').textContent = raining ? 'STORM' : 'DRAINAGE';
+  el('playhead').style.left = (100 * simT / T_END) + '%';
+  el('scrub').value = String(Math.round(1000 * simT / T_END));
+  requestRender();
+}
+
+el('scrub').addEventListener('input', e => { stop(); applyTime(e.target.value / 1000 * T_END); });
+function stop() { playing = false; el('play').textContent = '▶'; }
+function play() {
+  if (simT >= T_END - 1) applyTime(0);
+  playing = true; el('play').textContent = '❚❚';
+  let last = performance.now();
+  const tick = now => {
+    if (!playing) return;
+    applyTime(simT + (now - last) / 1000 * (T_END / PLAY_SECONDS));
+    last = now;
+    if (simT >= T_END) { stop(); return; }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+el('play').addEventListener('click', () => (playing ? stop() : play()));
+addEventListener('keydown', e => {
+  // A focused button or slider already handles these keys natively; acting here too would
+  // double-toggle (space on the focused play button fires both paths).
+  if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) return;
+  if (e.key === ' ') { e.preventDefault(); playing ? stop() : play(); }
+  if (e.key === 'ArrowRight') { stop(); applyTime(simT + 300); }
+  if (e.key === 'ArrowLeft') { stop(); applyTime(simT - 300); }
+});
+
+// ---------- render ----------
+let renderQueued = false;
+function requestRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; render(); });
+}
+let vp = null;
+function render() {
+  if (vpDirty || !vp) { vp = viewProj(); vpDirty = false; }
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.078, 0.094, 0.113, 1);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  gl.useProgram(terrainProg);
+  gl.uniformMatrix4fv(uVPt, false, vp);
+  gl.bindVertexArray(terrainVao.vao);
+  gl.disable(gl.BLEND);
+  gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
+
+  gl.useProgram(waterProg);
+  gl.uniformMatrix4fv(uVPw, false, vp);
+  gl.bindVertexArray(waterVao.vao);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(false);
+  gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
+
+  if (flowOn) {
+    gl.useProgram(streakProg);
+    gl.uniformMatrix4fv(uVPs, false, vp);
+    gl.bindVertexArray(streakVao);
+    gl.drawArrays(gl.LINES, 0, PARTICLES * 2);
+  }
+  gl.depthMask(true);
+
+  el('needle').style.transform = 'rotate(' + (-cam.azimuth * 180 / Math.PI) + 'deg)';
+  updateMarkers(vp);
+}
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(canvas.clientWidth * dpr);
+  canvas.height = Math.round(canvas.clientHeight * dpr);
+  vpDirty = true; requestRender();
+}
+addEventListener('resize', resize);
+resize();
+
+// Reduced motion: land on the aftermath, no autoplay, no ambient flow (the streaks are exactly
+// the kind of continuous motion the preference asks to avoid — the checkbox still allows opt-in).
+if (reducedMotion) {
+  el('flow-toggle').checked = false;
+  applyTime(T_END);
+} else {
+  applyTime(0);
+  setFlow(el('flow-toggle').checked);
+  play();
+}
+</script>
+</body>
+</html>

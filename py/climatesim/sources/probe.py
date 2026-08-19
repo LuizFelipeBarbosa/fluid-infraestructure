@@ -65,7 +65,9 @@ PROBES: tuple[Probe, ...] = (
         "GEDTM30 30 m bare-earth DTM, global (CC-BY-4.0)",
         "https://s3.opengeohub.org/global/dtm/v1.2/"
         "gedtm_rf_m_30m_s_20060101_20151231_go_epsg.4326.3855_v1.2.tif",
-        known_broken="whole bucket returned HTTP 500 on 2026-07-25; ADR 0009 revisit trigger",
+        # Was known_broken (whole bucket HTTP 500, 2026-07-25). Re-probed live 2026-07-28 and
+        # again 2026-08-18 — ADR 0009's revisit trigger has fired; the resolver uses it as the
+        # global fallback (plan-revision-1.md, decision 4).
     ),
     Probe(
         "gedtm30-120m",

@@ -14,7 +14,8 @@ const DIM = '\x1b[2m';
 const BOLD = '\x1b[1m';
 const RESET = '\x1b[0m';
 
-function printResult(c: BenchCase, result: CaseResult, ms: number): boolean {
+/** Exported for `bench/sim.ts`, which reports a bundle run through the same format. */
+export function printResult(c: BenchCase, result: CaseResult, ms: number): boolean {
   const ok = passed(result);
   console.log(
     `${ok ? GREEN + 'PASS' : RED + 'FAIL'}${RESET} ${BOLD}${c.name}${RESET} ${DIM}(${c.tier}, ${ms.toFixed(0)} ms)${RESET}`,

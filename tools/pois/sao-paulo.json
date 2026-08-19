@@ -1,0 +1,134 @@
+{
+  "crs": {
+    "epsg": 31983,
+    "note": "e/n projected once with pyproj at authoring time"
+  },
+  "pois": [
+    {
+      "name": "Praça da Sé",
+      "lon": -46.6339,
+      "lat": -23.5507,
+      "e": 333226.9,
+      "n": 7394565.5
+    },
+    {
+      "name": "Vale do Anhangabaú",
+      "lon": -46.6394,
+      "lat": -23.5468,
+      "e": 332660.5,
+      "n": 7394990.9
+    },
+    {
+      "name": "Estação da Luz",
+      "lon": -46.6355,
+      "lat": -23.5346,
+      "e": 333043.2,
+      "n": 7396346.5
+    },
+    {
+      "name": "MASP · Av. Paulista",
+      "lon": -46.6566,
+      "lat": -23.5614,
+      "e": 330923.2,
+      "n": 7393354.0
+    },
+    {
+      "name": "Parque Ibirapuera",
+      "lon": -46.6576,
+      "lat": -23.5874,
+      "e": 330854.4,
+      "n": 7390473.6
+    },
+    {
+      "name": "Aeroporto de Congonhas",
+      "lon": -46.6564,
+      "lat": -23.6267,
+      "e": 331027.3,
+      "n": 7386122.9
+    },
+    {
+      "name": "Ponte das Bandeiras",
+      "lon": -46.6303,
+      "lat": -23.5165,
+      "e": 333551.4,
+      "n": 7398356.9
+    },
+    {
+      "name": "Tietê × Tamanduateí",
+      "lon": -46.6218,
+      "lat": -23.5115,
+      "e": 334413.1,
+      "n": 7398920.4
+    },
+    {
+      "name": "Ponte Estaiada",
+      "lon": -46.6931,
+      "lat": -23.6112,
+      "e": 327262.4,
+      "n": 7387795.5
+    },
+    {
+      "name": "USP · Cidade Universitária",
+      "lon": -46.7318,
+      "lat": -23.561,
+      "e": 323246.0,
+      "n": 7393307.5
+    },
+    {
+      "name": "Estádio do Morumbi",
+      "lon": -46.7199,
+      "lat": -23.6001,
+      "e": 324512.8,
+      "n": 7388992.1
+    },
+    {
+      "name": "Pico do Jaraguá",
+      "lon": -46.766,
+      "lat": -23.456,
+      "e": 319611.6,
+      "n": 7404892.9
+    },
+    {
+      "name": "Neo Química Arena",
+      "lon": -46.4744,
+      "lat": -23.5453,
+      "e": 349503.6,
+      "n": 7395339.9
+    },
+    {
+      "name": "Shopping Aricanduva",
+      "lon": -46.5069,
+      "lat": -23.5637,
+      "e": 346207.1,
+      "n": 7393268.0
+    },
+    {
+      "name": "Museu do Ipiranga",
+      "lon": -46.6098,
+      "lat": -23.5854,
+      "e": 335730.4,
+      "n": 7390750.7
+    },
+    {
+      "name": "Santo Amaro · Largo 13",
+      "lon": -46.7075,
+      "lat": -23.6535,
+      "e": 325848.9,
+      "n": 7383093.6
+    },
+    {
+      "name": "Autódromo de Interlagos",
+      "lon": -46.6971,
+      "lat": -23.7017,
+      "e": 326973.3,
+      "n": 7377768.5
+    },
+    {
+      "name": "Aeroporto de Guarulhos",
+      "lon": -46.478,
+      "lat": -23.434,
+      "e": 349009.4,
+      "n": 7407660.6
+    }
+  ]
+}
